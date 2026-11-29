@@ -1,0 +1,25 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+
+# LLVM 24's shipped Termux driver adds a runtime search path for the sysroot.
+# NDK outputs run outside Termux; keep the link-time sysroot but not this path.
+# The driver emits the automatic -rpath before --eh-frame-hdr and user linker
+# args. Don't change direct linker use, explicit paths or -rpath-link.
+if [[ ${NDK_TERMUX_CLANG_LINK:-} == 1 && ${1:-} == --sysroot=* ]]; then
+  automatic_rpath="-rpath=${1#--sysroot=}/usr/lib"
+  forwarded=()
+  driver_args=1
+  for arg in "$@"; do
+    if (( driver_args )); then
+      if [[ $arg == "$automatic_rpath" ]]; then
+        driver_args=0
+        continue
+      elif [[ $arg == --eh-frame-hdr ]]; then
+        driver_args=0
+      fi
+    fi
+    forwarded+=("$arg")
+  done
+  set -- "${forwarded[@]}"
+fi
+exec /data/data/com.termux/files/usr/bin/ld.lld "$@"

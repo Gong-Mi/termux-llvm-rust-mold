@@ -3,19 +3,28 @@ set -euo pipefail
 
 NDK_OVERLAY="${NDK_OVERLAY:-/data/data/com.termux/files/home/ndk-termux-llvm24}"
 NDK_REF="${NDK_REF:-/data/data/com.termux/files/home/android-sdk/ndk/30.0.15729638}"
-SP_BUILD="${SP_BUILD:-/data/data/com.termux/files/home/simpleperf-src/build}"
-OUT_DIR="${OUT_DIR:-/data/data/com.termux/files/home/toolchain-deb-out}"
+# Do not silently reuse the older Android CLI that rejects offline reporting.
+SP_BUILD="${SP_BUILD:?Set SP_BUILD to the patched host bundle; see packaging/simpleperf-termux/README.md}"
+OUT_DIR="${OUT_DIR:-$HOME/toolchain-deb-out}"
 PKG_NAME="llvm-rust-system-ndk"
-PKG_VER="30.0.15729638+llvm24.0.0-2"
+PKG_VER="30.0.15729638-beta2+llvm24.0.0-3"
 ARCH="aarch64"
 PREFIX="/data/data/com.termux/files/usr"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+DEB_PATH="$OUT_DIR/${PKG_NAME}_${PKG_VER}_${ARCH}.deb"
+
+mkdir -p "$OUT_DIR"
+if [ -e "$DEB_PATH" ] || [ -L "$DEB_PATH" ] || [ -e "$DEB_PATH.sha256" ] || [ -L "$DEB_PATH.sha256" ]; then
+  printf 'Refusing to overwrite existing NDK extension artifact or checksum: %s\n' "$DEB_PATH" >&2
+  exit 1
+fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 STAGE="$WORK/pkg"
 DEST="$STAGE$PREFIX/opt/android-ndk"
-mkdir -p "$DEST" "$STAGE$PREFIX/bin" "$STAGE$PREFIX/etc/profile.d" "$STAGE/DEBIAN" "$OUT_DIR"
+mkdir -p "$DEST" "$STAGE$PREFIX/bin" "$STAGE$PREFIX/etc/profile.d" "$STAGE/DEBIAN"
 chmod 0755 "$STAGE" "$STAGE/DEBIAN"
 
 echo "=== 1. Copy NDK overlay core (build, prebuilt, meta, sources, wrap.sh, scripts) ==="
@@ -28,8 +37,9 @@ done
 for d in meta sources wrap.sh; do
   cp -aL "$NDK_OVERLAY/$d" "$DEST/$d"
 done
+python "$SCRIPT_DIR/patch-ndk-which.py" "$DEST/prebuilt/linux-x86_64/bin/ndk-which"
 
-echo "=== 2. Build toolchains/llvm/prebuilt/linux-x86_64 (arm64-v8a sysroot, reuse Termux LLVM 24 & c++/v1) ==="
+echo "=== 2. Build toolchains/llvm/prebuilt/linux-x86_64 (five target ABIs, Termux LLVM 24 host) ==="
 SRC_LLVM="$NDK_REF/toolchains/llvm/prebuilt/linux-x86_64"
 DST_LLVM="$DEST/toolchains/llvm/prebuilt/linux-x86_64"
 mkdir -p "$DST_LLVM/bin" "$DST_LLVM/python3/bin" "$DST_LLVM/lib/clang/24/lib/linux" "$DST_LLVM/sysroot/usr/include/c++" "$DST_LLVM/sysroot/usr/lib"
@@ -43,6 +53,21 @@ ln -s "$PREFIX/bin/python3" "$DST_LLVM/python3/bin/python3"
 
 # Copy bin wrappers & symlinks to $PREFIX/bin
 cp -a "$NDK_OVERLAY/toolchains/llvm/prebuilt/linux-x86_64/bin/." "$DST_LLVM/bin/"
+python3 "$SCRIPT_DIR/patch-ndk-clang.py" "$DST_LLVM/bin/clang"
+# Keep this change local to NDK targets; do not alter $PREFIX/bin/ld.lld.
+[ -L "$DST_LLVM/bin/ld.lld" ] && [ "$(readlink "$DST_LLVM/bin/ld.lld")" = "$PREFIX/bin/ld.lld" ] || {
+  echo 'Unexpected NDK ld.lld layout' >&2
+  exit 1
+}
+rm -- "$DST_LLVM/bin/ld.lld"
+install -m 0755 "$SCRIPT_DIR/ndk-ld.lld" "$DST_LLVM/bin/ld.lld"
+
+# ndk-build's x86 and x86_64 ASM rules call yasm beside the LLVM tools.
+# Drop the unusable glibc host copies and resolve to Termux's declared yasm dependency.
+for tool in yasm ytasm vsyasm; do
+  rm -f "$DEST/prebuilt/linux-x86_64/bin/$tool" "$DST_LLVM/bin/$tool"
+done
+ln -s "$PREFIX/bin/yasm" "$DST_LLVM/bin/yasm"
 
 # lib/clang/24: link Termux compiler-rt + copy NDK all-arch runtimes (arm, aarch64, i386, x86_64, riscv64)
 ln -s "$PREFIX/lib/clang/24/include" "$DST_LLVM/lib/clang/24/include"
@@ -66,7 +91,7 @@ done
 ln -s "$PREFIX/include/c++/v1" "$DST_LLVM/sysroot/usr/include/c++/v1"
 cp -a "$SRC_LLVM/sysroot/usr/lib/." "$DST_LLVM/sysroot/usr/lib/"
 
-echo "=== 3. Add Termux native simpleperf (host arm64 + all 5 Android target ABIs) ==="
+echo "=== 3. Add simpleperf (NDK Android arm64 + remaining Android ABIs + Termux host) ==="
 mkdir -p "$DEST/simpleperf/bin/android/arm64" "$DEST/simpleperf/bin/linux/arm64"
 for entry in "$NDK_OVERLAY/simpleperf/"*; do
   base=$(basename "$entry")
@@ -76,7 +101,7 @@ done
 for arch in arm riscv64 x86 x86_64; do
   cp -aL "$NDK_OVERLAY/simpleperf/bin/android/$arch" "$DEST/simpleperf/bin/android/$arch"
 done
-cp -a "$SP_BUILD/simpleperf" "$DEST/simpleperf/bin/android/arm64/simpleperf"
+cp -a "$NDK_REF/simpleperf/bin/android/arm64/simpleperf" "$DEST/simpleperf/bin/android/arm64/simpleperf"
 cp -a "$SP_BUILD/simpleperf" "$DEST/simpleperf/bin/linux/arm64/simpleperf"
 cp -a "$SP_BUILD/libsimpleperf_report.so" "$DEST/simpleperf/bin/linux/arm64/libsimpleperf_report.so"
 
@@ -101,17 +126,18 @@ Version: $PKG_VER
 Architecture: $ARCH
 Maintainer: Gong-Mi
 Installed-Size: $INSTALLED_KB
-Depends: llvm-rust-system, make, python, libprotobuf, libevent, zstd, zlib
+Depends: llvm-rust-system (>= 24.0.0git+rust1.101.0+mold3.0.0-14), llvm-rust-system (<< 25), ndk-sysroot, yasm, make, python, libprotobuf, libevent, zstd, zlib
 Section: devel
 Priority: optional
-Description: Android NDK r30 (all 5 target ABIs incl. riscv64 + native simpleperf) extension for llvm-rust-system
- Reuses Termux Clang 24, lld, LLVM tools, and libc++ headers from llvm-rust-system,
- with Termux aarch64 ndk-build/CMake/ndkgdb.pyz fixes, all 5 target ABIs (arm64-v8a,
- armeabi-v7a, x86, x86_64, riscv64), and native simpleperf.
+Description: Android NDK r30-beta2 (all 5 target ABIs) extension for llvm-rust-system
+ Reuses Termux Clang 24, lld and LLVM tools from llvm-rust-system, and libc++
+ headers from ndk-sysroot, with Termux aarch64 ndk-build/CMake/ndkgdb.pyz fixes.
+ Supports arm64-v8a, armeabi-v7a, x86, x86_64, and riscv64 target builds;
+ includes separate Android target and Termux host simpleperf binaries.
 CTRL
 
-DEB_PATH="$OUT_DIR/${PKG_NAME}_${PKG_VER}_${ARCH}.deb"
-rm -f "$DEB_PATH" "$DEB_PATH.sha256"
+(cd "$STAGE" && find . -type f ! -path './DEBIAN/*' -exec md5sum {} +) \
+  | sed 's#  \./#  #' > "$STAGE/DEBIAN/md5sums"
 dpkg-deb --build --root-owner-group "$STAGE" "$DEB_PATH"
 (cd "$OUT_DIR" && sha256sum "$(basename "$DEB_PATH")" > "$(basename "$DEB_PATH").sha256")
 ls -lh "$DEB_PATH" "$DEB_PATH.sha256"

@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# 发布验货：对一个 release（或本地 .deb）做结构与内容检查
+# 发布验货：检查 llvm-rust-system 主包；同一 release 的扩展包不是主包。
 #   usage: verify-release.sh [tag] [--deb PATH] [--extract] [--smoke] [--keep]
+#          verify-release.sh [tag] --check  只核对主包资产选择，不下载
 #
 # 默认从 GitHub 取最新 release 并**全量下载**后检查（发布前在 Wi-Fi 上跑）。
 # 判定分级：✗ = 会让下载者装坏/装不上（exit 非 0）；! = 与说明不符或已知不可用（仅提示）。
@@ -18,15 +19,16 @@ set -euo pipefail
 REPO=Gong-Mi/termux-llvm-rust-mold
 PKG=llvm-rust-system
 PREFIX_DIR=./data/data/com.termux/files/usr
-WORK=${TMPDIR:-${PREFIX:-/data/data/com.termux/files/usr}/tmp}/verify-release
 TAG=""
 DEB=""
+CHECK=0
 DO_EXTRACT=0
 DO_SMOKE=0
 KEEP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --deb)     DEB=${2:-}; [ -n "$DEB" ] || { echo "--deb 需要路径" >&2; exit 1; }; shift 2 ;;
+    --check)   CHECK=1; shift ;;
     --extract) DO_EXTRACT=1; shift ;;
     --smoke)   DO_SMOKE=1; shift ;;
     --keep)    KEEP=1; shift ;;
@@ -42,12 +44,9 @@ warn() { echo "  ! $*"; WARN=$((WARN + 1)); }
 ok()   { echo "  ✓ $*"; }
 die()  { echo "错误: $*" >&2; exit 2; }
 
-command -v dpkg-deb >/dev/null || die "需要 dpkg-deb"
-command -v sha256sum >/dev/null || die "需要 sha256sum"
-
-mkdir -p "$WORK"
-cleanup() { if [ "$KEEP" = 1 ]; then echo "保留工作目录: $WORK"; else rm -rf "$WORK"; fi; }
-trap cleanup EXIT
+if (( CHECK )) && { [ -n "$DEB" ] || (( DO_EXTRACT || DO_SMOKE || KEEP )); }; then
+  die "--check 只检查远端资产选择，不能与本地包或解包/运行选项一起用"
+fi
 
 echo "=== 0/6 取包 ==="
 REMOTE_BODY=""
@@ -59,22 +58,38 @@ if [ -n "$DEB" ]; then
   DEB=$(readlink -f "$DEB")
   ok "本地包: $DEB"
 else
-  command -v gh >/dev/null || die "远模式需要 gh（或用 --deb 验本地文件）"
-  if [ -n "$TAG" ]; then
-    line=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '[(.tag_name), (.body // ""), (.assets[]|select(.name|endswith("_aarch64.deb"))|.browser_download_url), (.assets[]|select(.name|endswith("_aarch64.deb"))|.name), (.assets[]|select(.name|endswith("_aarch64.deb"))|(.digest // "n/a"))] | @tsv' 2>/dev/null) \
-      || die "取 release $TAG 失败"
-  else
-    line=$(gh api "repos/$REPO/releases/latest" --jq '[(.tag_name), (.body // ""), (.assets[]|select(.name|endswith("_aarch64.deb"))|.browser_download_url), (.assets[]|select(.name|endswith("_aarch64.deb"))|.name), (.assets[]|select(.name|endswith("_aarch64.deb"))|(.digest // "n/a"))] | @tsv' 2>/dev/null) \
-      || die "取 latest release 失败"
-  fi
-  TAG_NAME=$(printf '%s' "$line" | cut -f1)
-  REMOTE_BODY=$(printf '%s' "$line" | cut -f2)
-  URL=$(printf '%s' "$line" | cut -f3)
-  NAME=$(printf '%s' "$line" | cut -f4)
-  REMOTE_DIGEST=$(printf '%s' "$line" | cut -f5)
-  [ -n "$URL" ] || die "release $TAG_NAME 里没有 ${PKG}_*_aarch64.deb"
+  command -v gh >/dev/null || die "远端验货需要 gh（或用 --deb 验本地文件）"
+  # 先选唯一主包，再从同一 asset 取字段。-dev、-ndk 也有 _aarch64.deb 后缀。
+  # body 可空，放最后，不能让 Bash 的 IFS 折叠空列时移走 URL/name/digest。
+  selector='[.assets[] | select(.name | startswith("llvm-rust-system_") and endswith("_aarch64.deb"))] as $matched
+    | if ($matched | length) != 1 then error("主包资产数不是 1")
+      else $matched[0] as $a
+        | [.tagName, $a.url, $a.name, ($a.digest // "n/a"), (.body // "")] | @tsv
+      end'
+  tag_arg=()
+  if [ -n "$TAG" ]; then tag_arg=("$TAG"); fi
+  line=$(gh release view "${tag_arg[@]}" -R "$REPO" --json tagName,body,assets --jq "$selector") \
+    || die "无法从 ${TAG:-latest} 选出唯一 ${PKG}_*_aarch64.deb"
+  IFS=$'\t' read -r TAG_NAME URL NAME REMOTE_DIGEST REMOTE_BODY <<< "$line"
+  [[ -n "$TAG_NAME" && "$URL" == https://github.com/"$REPO"/releases/download/* &&
+     "$NAME" =~ ^llvm-rust-system_[0-9][A-Za-z0-9.+:~-]*_aarch64\.deb$ &&
+     ( "$REMOTE_DIGEST" == n/a || "$REMOTE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ) ]] \
+    || die "主包资产元数据无效"
   echo "  tag : $TAG_NAME"
   echo "  包  : $NAME"
+  if (( CHECK )); then
+    printf '  URL : %s\n  SHA : %s\n' "$URL" "$REMOTE_DIGEST"
+    exit 0
+  fi
+fi
+
+command -v dpkg-deb >/dev/null || die "需要 dpkg-deb"
+command -v sha256sum >/dev/null || die "需要 sha256sum"
+WORK=$(mktemp -d "${TMPDIR:-${PREFIX:-/data/data/com.termux/files/usr}/tmp}/verify-release.XXXXXXXX") || die "无法创建验货临时目录"
+cleanup() { if [ "$KEEP" = 1 ]; then echo "保留工作目录: $WORK"; else rm -rf -- "$WORK"; fi; }
+trap cleanup EXIT
+
+if [ -z "$DEB" ]; then
   DEB="$WORK/$NAME"
   if [ -t 1 ]; then PB="--progress-bar"; else PB="-sS"; fi
   curl -fL "$PB" -o "$DEB" "$URL"

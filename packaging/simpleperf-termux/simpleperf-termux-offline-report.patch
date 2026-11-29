@@ -1,0 +1,57 @@
+diff --git a/simpleperf/main.cpp b/simpleperf/main.cpp
+--- a/simpleperf/main.cpp
++++ b/simpleperf/main.cpp
+@@ -19,6 +19,8 @@
+ #include <sys/prctl.h>
+ #endif
+ 
++#include <string_view>
++
+ #include "command.h"
+ #include "environment.h"
+ #include "utils.h"
+@@ -26,6 +28,35 @@
+ using namespace simpleperf;
+ 
+ #if defined(__ANDROID__)
++
++bool IsOfflineReadOnlyInvocation(int argc, char** argv) {
++  // RunSimpleperfCmd defaults to help only when no command is supplied.
++  if (argc == 1) {
++    return true;
++  }
++  if (argc == 2 && (std::string_view(argv[1]) == "-h" ||
++                    std::string_view(argv[1]) == "--help" ||
++                    std::string_view(argv[1]) == "help")) {
++    return true;
++  }
++  if (argc == 3 && std::string_view(argv[1]) == "help" &&
++      std::string_view(argv[2]) == "report") {
++    return true;
++  }
++  if (argc < 2 || std::string_view(argv[1]) != "report") {
++    return false;
++  }
++
++  // Don't let RunSimpleperfCmd consume common options (including aliases) on
++  // the bypass path. This ties the exemption to the literal report command.
++  const auto& common_options = GetCommonOptionFormatMap();
++  for (int i = 2; i < argc; ++i) {
++    if (common_options.find(argv[i]) != common_options.end()) {
++      return false;
++    }
++  }
++  return true;
++}
+ 
+ bool AndroidSecurityCheck() {
+   if (IsRoot()) {
+@@ -73,7 +104,7 @@
+ 
+ int main(int argc, char** argv) {
+ #if defined(__ANDROID__)
+-  if (!AndroidSecurityCheck()) {
++  if (!IsOfflineReadOnlyInvocation(argc, argv) && !AndroidSecurityCheck()) {
+     return 1;
+   }
+   if (IsInAppUid()) {
