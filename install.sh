@@ -3,12 +3,12 @@
 #   usage: install.sh [--check] [tag]
 #          --check  只解析并打印将要下载的 release/asset，不下载不安装
 #   例:    install.sh                      # 最新版
-#          install.sh v23.1.3-rust1.100.0nightly-mold2.42.1-2
-# 流程: 校验环境 → 按 asset 名挑 release → sha256 校验 → apt install ./deb → 安装后核对
+#          install.sh <release-tag>       # 指定 release
+# 流程: 校验环境 → 选一个主包 asset → sha256 校验 → apt install ./deb → 安装后核对
 #
 # 注意: 不能只信 releases/latest —— 仓库里还有其它非版本 release（如官方回滚包），
-# 那个指针会被最新的 release 抢走。这里按 asset 名 llvm-rust-system_*_aarch64.deb 过滤，
-# 并核对下载到的 .deb 的 Package 字段，拒绝装错包。
+# 那个指针会被最新的 release 抢走。这里只匹配 llvm-rust-system_<version>_aarch64.deb，
+# 不匹配 llvm-rust-system-ndk_* 拆分包；并核对下载到的 .deb 的 Package 字段，拒绝装错包。
 set -euo pipefail
 
 REPO=Gong-Mi/termux-llvm-rust-mold
@@ -106,8 +106,7 @@ else
 fi
 
 echo "=== 4/5 apt install ./$DEB ==="
-echo "  说明：用 apt 而不是 dpkg -i，apt 会自动移除冲突的官方包"
-echo "        (clang lld llvm libllvm rust libcompiler-rt mold)"
+echo "  说明：用 apt 而不是 dpkg -i；主包 Conflicts/Replaces 会自动移除旧 llvm-rust-system-ndk 和冲突的官方工具链包"
 apt install -y "$TMP/$DEB"
 
 echo "=== 5/5 安装后核对 ==="

@@ -1,34 +1,39 @@
 # termux-llvm-rust-mold
 
-Termux（aarch64）自举工具链**三合一包**：一个 `.deb` 同时提供
+Termux（aarch64）自举工具链**统一单包**：一个 `.deb` 同时提供 LLVM、Rust、mold 和 Android NDK。
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| LLVM / Clang / LLD / MLIR / compiler-rt | 24.0.0git (`bd4c4541`) | PGO 构建（IR 插桩自举训练 + 多参数/多 ISA 训练矩阵，profile 88,799,888 B） |
-| Rust | 1.101.0 (rustc `91e426a05` 2026-10-13) | stage2 自举；rustc 后端仍 pin LLVM 23.1，包内随带 `libLLVM.so.23.1-rc1` 供其运行时使用 |
-| mold | 3.0.0 (`c5227892`) | MIT；`mold` + `ld.mold`；带 Termux TLS 补丁（见 patches/0005） |
+| LLVM / Clang / LLD / MLIR / compiler-rt | 24.0.0git (`f119696045a4`) | PGO 构建；运行时使用包内 `libLLVM.so.24.0git` |
+| Rust | 1.102.0-nightly (`1a70eb840`) | stage2 自举；Rust 与 LLVM 24 同包发布 |
+| mold | 3.0.0 (`84882dc`) | MIT；`mold` + `ld.mold`；带 Termux TLS 补丁（见 patches/0005） |
+| Android NDK | 30.0.15729638-beta2 | 并入主包；旧拆分包 `llvm-rust-system-ndk` 不再单独安装 |
 
-包名 `llvm-rust-system`，`Architecture: aarch64`。
-下载 **355 MiB**（371,885,752 B），安装后 **约 2.45 GiB**（8520 个常规文件）。
+包名 `llvm-rust-system`，版本 `24.0.0git+rust1.102.0+mold3.0.0-24`，`Architecture: aarch64`。
+下载 **约 1.31 GiB**（1,410,845,530 B），control 的 `Installed-Size` 为 6,598,278 KiB（约 6.29 GiB）。
 
-安装时**替换**官方包：`clang`、`lld`、`llvm`、`libllvm`、`rust`、`libcompiler-rt`、`mold`
-（control 里 `Conflicts/Replaces/Provides` 全占）。这不是 Termux 官方仓库的包。
+安装时**替换**官方包：`clang`、`lld`、`llvm`、`libllvm`、`rust`、`libcompiler-rt`、`mold`，并替换旧拆分包 `llvm-rust-system-ndk`（control 声明 `Conflicts/Replaces/Provides`）。这不是 Termux 官方仓库的包。
 
 ---
 
 ## 安装
 
-```bash
-# 方式一：脚本（自动下载最新版 + 校验 sha256 + apt 安装）
-curl -fsSL https://raw.githubusercontent.com/Gong-Mi/termux-llvm-rust-mold/main/install.sh | bash
+- 现在只下载/安装一个 `llvm-rust-system_..._aarch64.deb`；NDK 30.0.15729638-beta2 已合并在主包里，不要再另找 `llvm-rust-system-ndk` asset。
+- 推荐使用安装脚本（只下载一个匹配 `llvm-rust-system_*_aarch64.deb` 的主包 asset，不取 `-ndk` asset；下载 `.sha256` 并校验后用 apt 安装）：
 
-# 方式二：手动（latest 指最新一个 release；文件名随版本变化，以 release 页为准）
-DEB=llvm-rust-system_24.0.0git+rust1.101.0+mold3.0.0-3_aarch64.deb
-BASE=https://github.com/Gong-Mi/termux-llvm-rust-mold/releases/latest/download
-curl -LO $BASE/$DEB
-curl -LO $BASE/$DEB.sha256
-sha256sum -c $DEB.sha256        # .sha256 必须是 basename 形式，发布脚本会强制重建
-apt install -y ./$DEB      # 用 apt 而不是 dpkg -i，让它自动移除冲突的官方包
+```bash
+curl -fsSL https://raw.githubusercontent.com/Gong-Mi/termux-llvm-rust-mold/main/install.sh | bash
+```
+
+手动安装示例（以 `-24` 为例）：
+
+```bash
+DEB=llvm-rust-system_24.0.0git+rust1.102.0+mold3.0.0-24_aarch64.deb
+BASE=https://github.com/Gong-Mi/termux-llvm-rust-mold/releases/download/v24.0.0git-rust1.102.0-mold3.0.0-24
+curl -LO "$BASE/$DEB"
+curl -LO "$BASE/$DEB.sha256"
+sha256sum -c "$DEB.sha256"       # .sha256 用 basename 形式
+apt install -y "./$DEB"           # apt 按 Conflicts/Replaces 自动移除旧 llvm-rust-system-ndk
 ```
 
 安装后核对：
@@ -37,17 +42,20 @@ apt install -y ./$DEB      # 用 apt 而不是 dpkg -i，让它自动移除冲�
 dpkg -V llvm-rust-system          # 无输出 = 文件与包记录一致
 dpkg -l llvm-rust-system | tail -1
 clang --version | head -1         # clang version 24.0.0git
-rustc -vV | tail -1               # LLVM version: 23.1.0（rustc 后端 pin 23.1）
+rustc -vV | grep -E '^(rustc |LLVM version:)'
+                                  # rustc 1.102.0-nightly / LLVM version: 24.0.0
 mold --version                    # mold 3.0.0
-ls $PREFIX/share/doc/llvm-rust-system/copyright
+ls "$PREFIX/share/doc/llvm-rust-system/copyright"
 ```
 
 ## 卸载 / 回滚
 
 ```bash
 apt remove llvm-rust-system
-apt install clang lld llvm libllvm rust libcompiler-rt mold   # 装回官方包
+apt install clang lld llvm libllvm rust libcompiler-rt mold   # 装回官方工具链包
 ```
+
+NDK 已随 `llvm-rust-system` 主包安装；卸载时随主包一并移除，无需再对本包执行单独的 NDK 安装/卸载步骤。安装主包时被替换的旧 `llvm-rust-system-ndk` 不会因为卸载主包而自动恢复。
 
 本仓库另有一个 release `rollback-official-21.1.8`（标记为 Pre-release，避免抢占
 latest 指针），里面是官方仓库当时的 6 个 `.deb`
@@ -77,6 +85,25 @@ packaging/repack-with-license.sh  在已有 .deb 数据层上注入 share/doc �
 packaging/copyright         随包安装的许可/来源文件（DEP-5 格式）
 packaging/patches/          本包用到的 LLVM 补丁 + Termux 官方 rpath 补丁（见下）
 ```
+
+## Vulkan GPU 自检与 llama.cpp 原生配置
+
+包内提供 Vulkan FP16、INT8 与协作矩阵自检；在已验证设备上，对 Mali 的六组规格做过 GPU/CPU 数值对拍。先运行：
+
+```bash
+llvm-vulkan-matrix-check
+```
+
+该检查需要可见的 Vulkan 1.3 GPU 及所需扩展/内存能力，不安装或修改 GPU 驱动。退出码：`0` 全部已覆盖计算通过，`1` 数值不匹配，`77` 设备未提供某项所需能力/规格未覆盖，`2` 初始化或 Vulkan API 错误。更多限制见 `$PREFIX/share/doc/llvm-rust-system/VULKAN-LLAMA.txt`。
+
+用包内工具为本机 Termux 构建目录配置 llama.cpp（不是 NDK 交叉构建；配置过程不下载模型或源码）：
+
+```bash
+llvm-llama-vulkan-configure /path/to/llama.cpp /path/to/llama-vulkan-build
+cmake --build /path/to/llama-vulkan-build --target llama-cli llama-bench -j1
+```
+
+源码目录需是 llama.cpp 树，构建目录必须独立且位于 `$PREFIX` 之外。helper 使用包内 Clang 和 Termux 的 CMake/Ninja、`glslc`、Vulkan headers 与 Android Vulkan loader。
 
 ## 支持哪些 CPU 编译目标（重要）
 
@@ -141,18 +168,18 @@ LD_LIBRARY_PATH=$PREFIX/lib ./hello
 
 - Termux 官方仓库的 `llvm`/`clang` 是 release 构型，没有 PGO；自行构建可用 `-fprofile-use` 拿到本机热点。
 - Rust 官方不提供可在 `aarch64-linux-android` 宿主上直接用的 stage0 预编译产物，aarch64 上的 rustc 只能本地自举（本包走的是 stage2）。
-- mold 与 LLVM 版本需要联动（LTO 需要匹配的 `LLVMgold.so`），三件套打包在一起才不会错配。
+- mold 与 LLVM 版本需要联动（LTO 需要匹配的 `LLVMgold.so`）；LLVM/Rust/mold 工具链与 NDK 现在合并在同一个包里，避免分包错配。
 
 ## 构建来源（可复现性）
 
-| 组件 | 上游 | commit |
+| 组件 | 上游 | commit / 版本 |
 |---|---|---|
-| LLVM/Clang/LLD/MLIR/compiler-rt 24.0.0git | https://github.com/llvm/llvm-project | `bd4c45414c6181409b67f765fac04ca5e3036289` |
-| Rust 1.101.0 | https://github.com/rust-lang/rust | rustc `91e426a0518d5bb3672330c5238ccda6fd26fb54` |
-| mold 3.0.0 | https://github.com/rui314/mold | `c522789231c9de8afb35722bf8c859341f1fcef6` |
+| LLVM/Clang/LLD/MLIR/compiler-rt 24.0.0git | https://github.com/llvm/llvm-project | `f119696045a45cd91fe68b0b659928f1879e21e0` |
+| Rust 1.102.0-nightly | https://github.com/rust-lang/rust | `1a70eb840fb8121ed6a80998b2c2d229a4db001a` |
+| mold 3.0.0 | https://github.com/rui314/mold | `84882dcf3a014be860bdbb0bacf01c02477f4825` |
+| Android NDK | Android NDK 发行版 | `30.0.15729638-beta2`（provenance 记录发行版本） |
 
-`-3` 的完整 provenance（LLVM 源 sha、PGO profile sha256/大小、plain 与 PGO 两组 stage2==stage3 产物哈希、
-构建时用的 rustc/rustdoc/cargo/mold 版本）见包内 `share/doc/llvm-rust-system/provenance.json`。
+`-24` 的来源与版本记录见包内 `share/doc/llvm-rust-system/provenance.json`；其中包括 LLVM、Rust、mold 的完整 commit，以及合入的 NDK 发行版本。
 
 附加的 Termux 兼容补丁（4 个）：
 
@@ -165,8 +192,6 @@ LD_LIBRARY_PATH=$PREFIX/lib ./hello
 - LLVM 工具 RUNPATH 统一为 `$ORIGIN/../lib`（clang/libLLVM），避免构建树路径泄漏；
 - 链接器脚本（cmake 生成的 `libc++.so` 文本文件）换成真实符号链接；
 - Rust `librustc_driver.so` 的 SONAME 用 patchelf 修正为文件名（Android linker 按文件名解析 `NEEDED`，没有 ldconfig）；
-- `libLLVM.so.23.1-rc1` 只给 rustc 1.101 的后端用（rustc 编译时 pin 的 LLVM 是 23.1），LLVM 24 工具链用 `libLLVM.so.24.0git`；
-- BOLT **随包发布了但不可用**：AArch64 上 `llvm-bolt` 处理任何 ELF 都 abort（`LLVM ERROR: annotation value out of range`，rc=134；带 `--emit-relocs` 也一样）。用不到就忽略，别指望它做 AArch64 优化。
 
 ### 构建配方
 
@@ -178,37 +203,36 @@ LD_LIBRARY_PATH=$PREFIX/lib ./hello
 - `build-rust.sh`、`build-mold.sh`、`build-mold-selfhosted.sh`、`build-deb-rust.sh`、`packaging/repack-mold.sh` —— 可执行脚本
 - `bootstrap.toml`、`packaging/apply-rust-patches.py`、`packaging/rust-patches/` —— rust 侧配置与补丁序列
 
-包内**不带源码**，只保留 `rustc_private` 需要的 `librustc_driver*.so`/`.rmeta`。`-3` 里
-`lib/rustlib/{src,rustc-src}/rust` 是指向构建机 `/data/data/com.termux/files/home/rust` 的绝对符号链接，
-装到别的机器上是断链（rust-src 不可用）；需要源码请按配方从
-`static.rust-lang.org/dist/<date>/rustc-nightly-src.tar.xz` 自取。
-`libLLVM` 统一为全目标构建，clang 与 rustc 共用同一份。
+包内包含 Rust 源码目录：`lib/rustlib/src/rust` 与 `lib/rustlib/rustc-src/rust`；在 `-24` 解包件中它们是实际目录，不是指向构建机的绝对软链。`rustc_private` 相关文件仍随包提供。`libLLVM` 为全目标构建，clang 与 rustc 共用 LLVM 24。
 
 ## 兼容性与风险
 
 - 仅 **aarch64**（arm64）Termux，`$PREFIX=/data/data/com.termux/files/usr`，clang 默认目标 `aarch64-unknown-linux-android30`。
-- 依赖：`libc++ libcurl libedit libgit2 liblzma libxml2 ncurses ncurses-ui-libs openssl zlib zstd`（control 的 Depends，apt 会自动装）。
+- 依赖（`-24` control 的 `Depends`，apt 会自动安装）：`libc++`、`ndk-sysroot`、`libcurl`、`libedit`、`libffi`、`libgit2`、`liblzma`、`libxml2`、`ncurses`、`ncurses-ui-libs`、`openssl`、`perl`、`python (>= 3.14)`、`python (<< 3.15)`、`spirv-tools`、`zlib`、`zstd`、`yasm`、`make`、`libprotobuf`、`libevent`、`shaderc (>= 2026.4-1)`、`vulkan-headers (>= 1.4.369)`、`vulkan-loader-android`、`cmake`、`ninja`、`lua54`、`tree-sitter`。
+- 当前已完成：LLVM `native` / `tooling` / `expanded` / `extras` 共 10 组定向门、Rust↔LLVM 关系验证、四 ABI NDK 静态 Rust 验证，以及 Mali FP16/INT8/协作矩阵 6 规格 GPU/CPU 数值对拍。
+- 已知缺口：`riscv64` 的 Rust `std` 未随包提供；上游 LLVM `check-llvm` 全量回归未运行，以上定向门不代表全量回归通过。
 - 本包替换系统包，`pkg upgrade` 时官方 `clang`/`rust` 若被重新安装会与本包冲突（`Conflicts` 会拦下）。想长期保留自定义工具链，建议 `apt-mark manual llvm-rust-system` 并留意 `apt upgrade` 的输出。
 - 未在其它 Android 版本/ROM 上验证，仅作者自用设备（MTK 平台，Android 17）实测。
 - 二进制来自作者本机自举构建，不是 Termux 官方产物；**不要**拿本包的构建问题给 termux-packages 提 issue。
 
 ## 许可
 
-包内应有 `$PREFIX/share/doc/llvm-rust-system/copyright`（DEP-5，由 `packaging/repack-with-license.sh` 注入）：
+`-24` 解包件中实际包含 `$PREFIX/share/doc/llvm-rust-system/copyright`（DEP-5）、Rust 的 MIT/Apache 许可文件及 mold 的 MIT 许可文件。主要组件许可概览：
 
-- LLVM / Clang / LLD / MLIR / compiler-rt：Apache-2.0 WITH LLVM-exception
-- Rust：MIT / Apache-2.0 双许可
-- mold：MIT (c) 2023 Rui Ueyama
+| 组件 | 许可/随包说明 |
+|---|---|
+| LLVM / Clang / LLD / MLIR / compiler-rt | Apache-2.0 WITH LLVM-exception |
+| Rust | MIT 或 Apache-2.0 |
+| mold / `mold-wrapper.so` | MIT，Copyright (c) 2023 Rui Ueyama |
+| Android NDK | NDK 发行包自带 `NOTICE`、`NOTICE.toolchain` 和组件级 license/notice 文件，位于 `$PREFIX/opt/android-ndk/` |
 
-**注意**：`-3` 这个 release **漏了**这个文件（连带 `share/doc/{rust,cargo}` 的许可/版权文件也没打进去），
-`tools/verify-release.sh` 会把它当 FAIL；在补齐并重发之前，请以仓库里的 `packaging/copyright` 与上游许可以为准。
+版本与源码 commit 以 `share/doc/llvm-rust-system/provenance.json` 为准。`-24` 的 `packaging/copyright` 组件来源摘要已同步到 LLVM 24 / Rust 1.102 / mold 3.0.0 / NDK r30 beta2。NDK 的组件级许可请按其随包 notice/license 文件核对。
 
 本仓库的脚本与文档：见 `LICENSE`。
 
 ## 版本策略
 
-每个 release 一个 tag，asset 里挂 `.deb` + `.sha256`。每个包约 355 MiB，
-仓库只保留最近 2–3 个版本，旧 asset 单独删除（tag 保留）。
+每个 release 一个 tag，asset 里挂 `.deb` + `.sha256`。当前 `-24` 包为 1,410,845,530 B（约 1.31 GiB）；仓库只保留最近 2–3 个版本，旧 asset 单独删除（tag 保留）。
 
 `.sha256` 必须是 **basename 形式**（`<hash>  <文件名>`）。构建阶段留下的那份常是
 `sha256sum <绝对路径>` 的产物，直接上传会让下载者的 `sha256sum -c` 去找构建机路径而失败；
@@ -217,9 +241,9 @@ LD_LIBRARY_PATH=$PREFIX/lib ./hello
 **发布前验货**（在 Wi-Fi 上跑；默认全量下载，`--extract` 做全量 md5，`--smoke` 跑 clang/rustc/cargo/mold + TLS 探针）：
 
 ```bash
-tools/verify-release.sh v24.0.0git+rust1.101.0+mold3.0.0-3 --extract --smoke
-tools/verify-release.sh --deb ./llvm-rust-system_..._aarch64.deb --extract --smoke   # 发布前验本地文件
-tools/test-publish-chain.sh                                                          # 发布链路的回归测试
+tools/verify-release.sh --deb ./llvm-rust-system_24.0.0git+rust1.102.0+mold3.0.0-24_aarch64.deb --extract --smoke
+# 使用本地文件验货；--extract 解包核验，--smoke 运行 clang/rustc/cargo/mold + TLS 探针
+tools/test-publish-chain.sh # 发布链路的回归测试
 ```
 
 **非工具链的 release（例如官方回滚集）必须勾选 Pre-release**，否则它比版本 release
