@@ -103,17 +103,19 @@ The requested test sources are in `fixtures/`: `vk-matrix.comp`, `vk-matrix-smok
 - The Vulkan matrix runner requires suitable real GPU/driver capabilities. The package does not install or modify GPU drivers, and API/extension advertisement alone is not runtime acceptance.
 - This workflow only assembles and verifies local package bytes. It does not build LLVM/Rust/mold sources, install the `.deb`, or publish it.
 
-## Hardlinks are not a packaging tool here
+## Hardlinks cannot be created in the Android app sandbox
 
-`.deb`/`tar` archives can describe hardlink members and extraction will recreate
-them, but this repository builds and verifies inside Android/Termux. Creating
-hardlinks there is restricted (commonly needs `su`, plus SELinux, project quota,
-FUSE/sdcardfs and same-filesystem limits), and shared inodes make later edits,
-`dpkg --verify` and cleanup accounting ambiguous. Use copies or symlinks only:
-copy each view once and delete it after acceptance; keep symlinks inside the
-payload or declared prefix paths; retain `.deb` + `.sha256` + manifests/logs
-(or a compressed archive) instead of an extracted tree. Extraction compatibility
-is not a reason to create hardlinks during packaging.
+Measured in the Termux app domain as a non-root user: `ln` / `link(2)` returns
+`EACCES` (Permission denied) in `$HOME`, its subdirectories, `$PREFIX/tmp` and
+`$PREFIX/libexec`. Hardlinks are not creatable here and are never silently
+turned into symlinks.
+
+When extracting an archive that carries hardlink members, GNU tar fails with
+`Cannot hard link to ...: Permission denied`, exits 2 and does not create the
+member; Python `tarfile` silently falls back to copying (two independent
+inodes). Packaging therefore uses copies or symlinks only: scoped symlinks for
+in-payload aliases, `.deb` + `.sha256` + manifests/logs for evidence, never an
+extracted tree as the retained artifact.
 
 ## LLVM lld TLS rebuild (post-assembly step for -24+)
 
