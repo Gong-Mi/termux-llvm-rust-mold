@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+B=$(CDPATH= cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
+S=$(CDPATH= cd -- "$B/.." && pwd -P)
+unset LD_PRELOAD LD_LIBRARY_PATH LD_RUN_PATH VK_DRIVER_FILES VK_ICD_FILENAMES VK_ADD_DRIVER_FILES VK_LAYER_PATH VK_INSTANCE_LAYERS
+exec "$S/libexec/llvm-rust-system/vulkan-matrix-check" "$S/share/llvm-rust-system/vulkan" "$@"

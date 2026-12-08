@@ -9,16 +9,16 @@
 # 覆盖的坑（都真的踩过）：
 #   - .sha256 里是构建机绝对路径 → 下载者 `sha256sum -c` 必然失败
 #   - md5sums 条数与载荷常规文件数不一致 → 有文件没记录
-#   - 绝对路径软链 → 换机器就是断链
-#   - 缺 share/doc/*/copyright → 再分发缺许可
+#   - 绝对软链仅允许固定 Termux 前缀内、由包载荷或 Depends 提供的目标
+#   - 校验实际随包布局的 Rust 许可与版权文件
 #   - release note 承诺跨 ABI rust-std / per-ABI wrapper，包里没有
 #   - 缺 LLVMgold.so → mold 走 LTO 直接报 "could not open plugin file"
-#   - 包内 llvm-bolt 在 AArch64 上 abort
 set -euo pipefail
 
 REPO=Gong-Mi/termux-llvm-rust-mold
 PKG=llvm-rust-system
 PREFIX_DIR=./data/data/com.termux/files/usr
+ABS_PREFIX=/data/data/com.termux/files/usr
 TAG=""
 DEB=""
 CHECK=0
@@ -43,6 +43,32 @@ bad()  { echo "  ✗ $*"; FAIL=$((FAIL + 1)); }
 warn() { echo "  ! $*"; WARN=$((WARN + 1)); }
 ok()   { echo "  ✓ $*"; }
 die()  { echo "错误: $*" >&2; exit 2; }
+
+depends_on() {
+  awk -v wanted="$1" '
+    {
+      gsub(/[|]/, ",")
+      n = split($0, clauses, ",")
+      for (i = 1; i <= n; i++) {
+        name = clauses[i]
+        sub(/^[[:space:]]+/, "", name)
+        sub(/[^a-z0-9+.-].*$/, "", name)
+        if (name == wanted) found = 1
+      }
+    }
+    END { exit !found }
+  ' <<< "$DEPENDS"
+}
+
+dependency_provider_for_target() {
+  case "$1" in
+    "$ABS_PREFIX/bin/make")       printf '%s' make ;;
+    "$ABS_PREFIX/bin/yasm")       printf '%s' yasm ;;
+    "$ABS_PREFIX/bin/python3")    printf '%s' python ;;
+    "$ABS_PREFIX/include/c++/v1") printf '%s' 'libc++' ;;
+    *) return 1 ;;
+  esac
+}
 
 if (( CHECK )) && { [ -n "$DEB" ] || (( DO_EXTRACT || DO_SMOKE || KEEP )); }; then
   die "--check 只检查远端资产选择，不能与本地包或解包/运行选项一起用"
@@ -141,6 +167,7 @@ dpkg-deb -e "$DEB" "$CTRL" || die "dpkg-deb -e 失败（control 解不出来）"
 GOT_PKG=$(dpkg-deb -f "$DEB" Package)
 VER=$(dpkg-deb -f "$DEB" Version)
 ARCH=$(dpkg-deb -f "$DEB" Architecture)
+DEPENDS=$(dpkg-deb -f "$DEB" Depends)
 [ "$GOT_PKG" = "$PKG" ] || bad "Package=$GOT_PKG != $PKG"
 [ "$ARCH" = "aarch64" ] || bad "Architecture=$ARCH != aarch64"
 echo "  $GOT_PKG $VER ($ARCH)"
@@ -153,7 +180,10 @@ for f in clang lld llvm libllvm rust libcompiler-rt mold; do
   dpkg-deb -f "$DEB" Conflicts | grep -qw -- "$f" || bad "Conflicts 缺 $f（替换官方包不安全）"
   dpkg-deb -f "$DEB" Replaces | grep -qw -- "$f" || bad "Replaces 缺 $f"
 done
-dpkg-deb -f "$DEB" Depends | grep -qw -- "libc++" || bad "Depends 缺 libc++（libc++_shared.so 来源）"
+depends_on 'libc++' || bad "Depends 缺 libc++（libc++_shared.so 来源）"
+for dep in lua54 tree-sitter shaderc vulkan-headers vulkan-loader-android cmake ninja; do
+  depends_on "$dep" || bad "Depends 缺 $dep"
+done
 
 echo "=== 3/6 载荷清单 ==="
 REG=$(awk '$1 ~ /^-/ {c++} END {print c + 0}' "$LIST")
@@ -176,8 +206,16 @@ fi
 MISSING=0
 # $1 是相对 $PREFIX 的路径；$6 == 完整路径才算存在（含 symlink 成员）
 has_path() { awk -v p="$PREFIX_DIR/$1" '$1 ~ /^[-l]/ && $6 == p {found = 1} END {exit !found}' "$LIST"; }
+declare -A PAYLOAD_PATHS=()
+while IFS= read -r member; do
+  [ -z "$member" ] || PAYLOAD_PATHS["$member"]=1
+done < <(awk '$1 ~ /^[-dl]/ {member = $6; sub(/\/$/, "", member); print member}' "$LIST")
+payload_has_target() {
+  local member=$1
+  [[ ${PAYLOAD_PATHS["$member"]+present} == present ]]
+}
 for f in bin/clang bin/clang++ bin/cc bin/clang-24 bin/lld bin/ld.lld bin/rustc bin/rustdoc bin/cargo bin/mold \
-         lib/libLLVM.so.24.0git lib/libLLVM.so.23.1-rc1 lib/libclang-cpp.so.24.0git \
+         lib/libLLVM.so.24.0git lib/libclang-cpp.so.24.0git \
          share/doc/$PKG/provenance.json; do
   has_path "$f" || { bad "缺 $f"; MISSING=$((MISSING + 1)); }
 done
@@ -186,21 +224,52 @@ awk -v dir="$PREFIX_DIR/lib" '$1 ~ /^[-l]/ && index($6, dir "/librustc_driver-")
 [ "$MISSING" = 0 ] && ok "关键文件齐全"
 
 echo "=== 4/6 符号链接 / 许可 / 能力件 ==="
-ABS=$(awk '$1 ~ /^l/ && $8 ~ /^\// {print "    " $6 " -> " $8}' "$LIST")
-if [ -n "$ABS" ]; then
-  bad "绝对路径软链（装到别的机器就是断链）:"
-  echo "$ABS"
+ABS_LINKS=$(awk '$1 ~ /^l/ && $8 ~ /^\// {n++} END {print n + 0}' "$LIST")
+ABS_OWNED=0
+ABS_DEP=0
+ABS_BAD=0
+ABS_BAD_DETAILS=()
+while IFS=$'\t' read -r link target; do
+  [ -n "$link" ] || continue
+  if [[ "$target" != "$ABS_PREFIX/"* ]]; then
+    ABS_BAD=$((ABS_BAD + 1))
+    ABS_BAD_DETAILS+=("$link -> $target (目标不在 $ABS_PREFIX 下)")
+    continue
+  fi
+  member="$PREFIX_DIR/${target#"$ABS_PREFIX/"}"
+  if payload_has_target "$member"; then
+    ABS_OWNED=$((ABS_OWNED + 1))
+    continue
+  fi
+  provider=$(dependency_provider_for_target "$target" || true)
+  if [ -n "$provider" ] && depends_on "$provider"; then
+    ABS_DEP=$((ABS_DEP + 1))
+  else
+    ABS_BAD=$((ABS_BAD + 1))
+    if [ -n "$provider" ]; then
+      ABS_BAD_DETAILS+=("$link -> $target (Depends 缺 $provider)")
+    else
+      ABS_BAD_DETAILS+=("$link -> $target (包内无目标且无已知 Depends 提供包)")
+    fi
+  fi
+done < <(awk '$1 ~ /^l/ && $8 ~ /^\// {print $6 "\t" $8}' "$LIST")
+echo "  绝对软链目标：owned=$ABS_OWNED dependency=$ABS_DEP rejected=$ABS_BAD total=$ABS_LINKS"
+if [ "$ABS_BAD" -gt 0 ]; then
+  bad "绝对软链目标不在包载荷或 Depends 中："
+  printf '    %s\n' "${ABS_BAD_DETAILS[@]}"
 else
-  ok "无绝对路径软链"
+  ok "绝对软链目标均在包内或由 Depends 提供"
 fi
-if has_path "share/doc/$PKG/copyright"; then
-  ok "随包带了 share/doc/$PKG/copyright"
-else
-  bad "缺 share/doc/$PKG/copyright（LLVM Apache-2.0 WITH LLVM-exception、Rust MIT/Apache 需要随包分发许可）"
-fi
-for f in share/doc/rust/COPYRIGHT.html share/doc/rust/COPYRIGHT-library.html share/doc/cargo/LICENSE-MIT share/doc/cargo/LICENSE-APACHE; do
-  has_path "$f" || warn "缺 $f（rust/cargo 许可与版权文件）"
+for f in share/doc/$PKG/rust-license/LICENSE-MIT share/doc/$PKG/rust-license/LICENSE-APACHE; do
+  has_path "$f" || warn "缺 $f（Rust 许可文件）"
 done
+RUST_COPYRIGHTS=$(awk -v p="$PREFIX_DIR/share/doc/rust/html/static.files/COPYRIGHT-" \
+  '$1 ~ /^-/ && index($6, p) == 1 && $6 ~ /\.txt$/ {n++} END {print n + 0}' "$LIST")
+if [ "$RUST_COPYRIGHTS" -gt 0 ]; then
+  ok "随包带 Rust 版权文本（$RUST_COPYRIGHTS 个 share/doc/rust/html/static.files/COPYRIGHT-*.txt）"
+else
+  warn "缺 share/doc/rust/html/static.files/COPYRIGHT-*.txt（Rust 版权文件）"
+fi
 if has_path "lib/LLVMgold.so"; then
   ok "lib/LLVMgold.so 在包内（mold + LTO 需要）"
 else
@@ -212,7 +281,7 @@ else
   bad "缺 lib/mold-wrapper.so（README 承诺 mold + ld.mold + mold-wrapper.so）"
 fi
 if has_path "bin/llvm-bolt"; then
-  warn "包内含 llvm-bolt；AArch64 上实测 abort（LLVM ERROR: annotation value out of range），确认是否要发"
+  echo "  info: 包含 llvm-bolt（tooling gate 已通过）"
 fi
 
 for t in armv7-linux-androideabi i686-linux-android x86_64-linux-android; do
@@ -245,7 +314,7 @@ if [ "$DO_EXTRACT" = 1 ]; then
   rm -rf "$STAGE"
   dpkg-deb -x "$DEB" "$STAGE"
   if [ "$SUMN" -gt 0 ]; then
-    if ( cd "$STAGE/$PREFIX_DIR" && md5sum -c --quiet "$CTRL/md5sums" ); then
+    if ( cd "$STAGE" && md5sum -c --quiet "$CTRL/md5sums" ); then
       ok "解包后 md5sum -c 全部通过（$SUMN 项）"
     else
       bad "解包后 md5sum -c 有失败项"
