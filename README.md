@@ -86,15 +86,9 @@ packaging/copyright         随包安装的许可/来源文件（DEP-5 格式）
 packaging/patches/          本包用到的 LLVM 补丁 + Termux 官方 rpath 补丁（见下）
 ```
 
-## 打包环境与硬链接（Android 限制）
+## 打包环境与硬链接（Android 应用域）
 
-实测（Termux 应用域、非 root）：`ln` / `link(2)` 创建硬链接直接返回 `EACCES`（Permission denied）；`$HOME`、`$HOME` 子目录、`$PREFIX/tmp`、`$PREFIX/libexec` 结果一致。硬链接在 Android 应用里不能创建，也不会自动变成软链接。
-
-解包含硬链接成员的归档时：GNU tar 报 `Cannot hard link to './a': Permission denied`，以 2 退出且不创建该文件；Python `tarfile` 会静默退化为复制（两个独立 inode）。所以：
-
-- 打包只用 **复制** 或 **软链接**，不依赖硬链接；
-- 软链接只用于包内语义明确的别名，目标限于包内或已声明依赖的前缀路径；
-- 证据保留用 `.deb` + `.sha256` + md5 清单/日志，不留整棵解包树。
+与一般认识不同：在 Android 应用域里创建硬链接会直接失败（实测 `ln` / `link(2)` 返回 `EACCES`，`$HOME` 与 `$PREFIX` 下一致）；解包含硬链接成员的归档时，GNU tar 报错退出且不创建该成员，Python `tarfile` 静默退化为复制。对使用没有影响——打包按复制或软链接组织即可，不要依赖硬链接。
 
 ## Vulkan GPU 自检与 llama.cpp 原生配置
 
