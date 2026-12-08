@@ -1,8 +1,7 @@
 diff --git a/lld/ELF/Writer.cpp b/lld/ELF/Writer.cpp
-index 635bb47defb83..59e019fe838c3 100644
 --- a/lld/ELF/Writer.cpp
 +++ b/lld/ELF/Writer.cpp
-@@ -2357,8 +2357,13 @@ SmallVector<std::unique_ptr<PhdrEntry>, 0> Writer<ELFT>::createPhdrs() {
+@@ -2444,8 +2444,13 @@
    // Add a TLS segment if any.
    auto tlsHdr = std::make_unique<PhdrEntry>(ctx, PT_TLS, PF_R);
    for (OutputSection *sec : ctx.outputSections)
