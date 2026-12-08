@@ -7,3 +7,5 @@ mold-selfhosted-*
 # 打包暂存/输出
 /toolchain-repack-stage/
 /toolchain-rust-stage/
+
+__pycache__/

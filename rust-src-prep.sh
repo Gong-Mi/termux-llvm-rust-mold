@@ -1,15 +1,29 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# rust 准备 1/2：取与已装 rustc 完全同版本的编译器源码，落到 ~/rust-latest-llvm231
-# （= $PREFIX/lib/rustlib/rustc-src/rust 那条断链的目标），并校验。
+# 兼容旧 rust-src 获取入口；联合主包装配现由 packaging/unified/assemble-unified.py 取代。
+# 默认源码树已存在时只验版本、不移动或覆盖；需要新下载目录请显式设置 RUST_SRC。
+# rust 准备 1/2：取与已装 rustc 完全同版本的编译器源码并校验。
 set -euo pipefail
-DATE=2026-09-24          # = 已装 rustc 1.100.0-nightly (0d38a8426 2026-09-24)
-SRC=~/rust-latest-llvm231
-DL=~/rust-src-dl
+DATE=${RUST_SRC_DATE:-2026-12-07}
+RUST_SRC=${RUST_SRC:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/source}
+RUST_STAGE=${RUST_STAGE:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/out/aarch64-linux-android/stage2}
+RUST_VERSION=${RUST_VERSION:-1.102.0}
+SRC=$RUST_SRC
+DL=${RUST_SRC_DL:-$HOME/rust-src-dl}
 URL=https://static.rust-lang.org/dist/$DATE/rustc-nightly-src.tar.xz
 LOG=~/termux-llvm-rust-mold/rust-src-prep.log
 mkdir -p "$DL"
 exec > >(tee -a "$LOG") 2>&1
 echo "### rust 源码准备 $(date '+%F %T')"
+if [ -e "$SRC" ]; then
+  if [ -f "$SRC/x.py" ] && [ -f "$SRC/src/version" ] && [ "$(cat "$SRC/src/version")" = "$RUST_VERSION" ]; then
+    echo "源码树已存在且版本匹配：$SRC ($(cat "$SRC/src/version"))"
+    echo "stage2: $RUST_STAGE"
+    echo "兼容入口不移动或覆盖现有源码树。"
+    exit 0
+  fi
+  echo "拒绝覆盖已存在但版本/布局不匹配的 RUST_SRC: $SRC" >&2
+  exit 1
+fi
 
 if [ -f "$DL/rustc-nightly-src.tar.xz" ]; then
   echo "已存在下载，跳过"
@@ -28,10 +42,10 @@ else
 fi
 
 echo "=== 3/4 解包 ==="
-if [ -e "$SRC" ]; then echo "  $SRC 已存在，先移开"; mv "$SRC" "$SRC.old.$$"; fi
 tar -xf "$DL/rustc-nightly-src.tar.xz" -C "$DL"
 TOP=$(find "$DL" -maxdepth 1 -type d -name 'rustc-nightly-src*' | head -1)
 [ -n "$TOP" ] || { echo "找不到解包出的顶层目录"; exit 1; }
+[ -f "$TOP/src/version" ] && [ "$(cat "$TOP/src/version")" = "$RUST_VERSION" ] || { echo "源码版本不匹配，期望 $RUST_VERSION"; exit 1; }
 mv "$TOP" "$SRC"
 
 echo "=== 4/4 验收 ==="

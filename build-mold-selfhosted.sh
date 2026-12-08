@@ -1,10 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
+# 兼容旧 mold 自举入口；主包装配/重打包已由 packaging/unified/assemble-unified.py 取代。
+# 仅保留历史本机构建流程，不作为 -20/-21 主构建入口。
 # 自举闭环：用**我们自己建的** rustc + cargo 重新编译 mold，链接器用我们打过 843419 的 mold。
 # 链: 我们的 PGO clang(树C) → 我们的 rustc(stage2) → 我们的 mold。
 set -uo pipefail
-S=$HOME/rust-latest-llvm231
-ST2=$S/build/aarch64-linux-android/stage2
-ST2TOOLS=$S/build/aarch64-linux-android/stage2-tools-bin
+RUST_SRC=${RUST_SRC:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/source}
+RUST_STAGE=${RUST_STAGE:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/out/aarch64-linux-android/stage2}
+ST2=$RUST_STAGE
+ST2TOOLS=${RUST_STAGE_TOOLS:-${RUST_STAGE%/stage2}/stage2-tools-bin}
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 LIBDIR=$HOME/rust-build/_lib
 OURMOLD=$HOME/termux-llvm-rust-mold/mold-843419
@@ -25,6 +28,7 @@ export RUSTFLAGS="-C linker=$PREFIX/bin/clang -C link-arg=-fuse-ld=$OURMOLD -C l
 {
 echo "### mold ←(自举 rustc)  $(date '+%F %T')"
 echo "--- 工具链自检 ---"
+echo "  rust src: $RUST_SRC"
 echo "  cargo : $($CARGO --version 2>&1)"
 $RUSTC -vV 2>&1 | sed -n '1p;/^host/p'
 echo "  sysroot: $($RUSTC --print sysroot 2>&1)"

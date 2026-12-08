@@ -1,9 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
+# 兼容旧版装后验收入口；联合主包装配现由 packaging/unified/assemble-unified.py 取代。
+# 本脚本仍覆盖历史 -5 包断言，仅保留兼容，不作为 -20/-21 发布门。
 # 装完 llvm-rust-system -5 之后的完整验收（统一 LLVM + 自举 mold）
 set -uo pipefail
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
-S=$HOME/rust-latest-llvm231
-ST2=$S/build/aarch64-linux-android/stage2
+RUST_SRC=${RUST_SRC:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/source}
+RUST_STAGE=${RUST_STAGE:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/out/aarch64-linux-android/stage2}
+S=$RUST_SRC
+ST2=$RUST_STAGE
 SCR=/data/data/com.termux/files/home/.hermes/cache/scratch
 pass=0; fail=0
 ok(){ printf '  ✅ %s\n' "$1"; pass=$((pass+1)); }
@@ -39,7 +43,7 @@ $PREFIX/bin/rustc --version 2>&1 | sed 's/^/     /'
 printf 'fn main(){println!("installed rustc ok");}\n' > $SCR/inst_rs.rs
 if $PREFIX/bin/rustc $SCR/inst_rs.rs -o $SCR/inst_rs 2>/dev/null && $SCR/inst_rs | grep -q ok; then ok "已装 rustc 编译并运行"; else no "已装 rustc 失败"; fi
 
-echo "=== 6) 我们自举的 stage2 rustc（不再需要影子目录）==="
+echo "=== 6) 我们自举的 stage2 rustc（source=$S；不再需要影子目录）==="
 if env -u LD_PRELOAD LD_LIBRARY_PATH=$ST2/lib:$PREFIX/lib $ST2/bin/rustc -vV >/dev/null 2>&1; then
   ok "stage2 rustc 只用 \$PREFIX/lib 就能跑（LLVM 已统一）"
 else

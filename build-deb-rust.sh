@@ -1,4 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
+# 兼容旧 Rust 组件打包入口；联合主包装配现由 packaging/unified/assemble-unified.py 负责。
+# 仅保留历史 dist 组件折包流程，不作为 -20/-21 主构建入口。
 # 把「自举 rust」的 dist 组件折进 llvm-rust-system 的 base deb，产出新 deb（只在暂存区操作）。
 #   用法: build-deb-rust.sh <base.deb> <new-version> [outdir]
 #
@@ -13,7 +15,13 @@ PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 BASE=${1:?用法: build-deb-rust.sh <base.deb> <new-version> [outdir]}
 NEWVER=${2:?需要新版本号}
 OUT=${3:-$HOME/toolchain-deb-out}
-DIST=$HOME/rust-latest-llvm231/build/dist
+RUST_SRC=${RUST_SRC:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/source}
+RUST_STAGE=${RUST_STAGE:-/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/out/aarch64-linux-android/stage2}
+# RUST_STAGE names the live compiler tree; this legacy importer still packages dist tarballs,
+# and STAGE below remains its separate Debian extraction root.
+# Historical dist tarballs normally live under the source build's dist directory;
+# override RUST_DIST when this source tree uses a separate out-of-tree build root.
+DIST=${RUST_DIST:-$RUST_SRC/build/dist}
 STAGE=${STAGE:-$HOME/toolchain-rust-stage}
 WORK=$HOME/.hermes/cache/scratch/rustdeb-$$; mkdir -p "$WORK"
 LOG=$HOME/termux-llvm-rust-mold/rust-deb.log

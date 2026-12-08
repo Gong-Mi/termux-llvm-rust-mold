@@ -1,0 +1,169 @@
+; SPIR-V
+; Version: 1.6
+; Generator: Google Shaderc over Glslang; 11
+; Bound: 83
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %main "main" %a %b %c %d %gl_LocalInvocationIndex
+               OpExecutionModeId %main LocalSizeId %7 %uint_1 %uint_1
+               OpSource GLSL 460
+               OpSourceExtension "GL_EXT_shader_16bit_storage"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types_float16"
+               OpSourceExtension "GL_GOOGLE_cpp_style_line_directive"
+               OpSourceExtension "GL_GOOGLE_include_directive"
+               OpSourceExtension "GL_KHR_cooperative_matrix"
+               OpSourceExtension "GL_KHR_memory_scope_semantics"
+               OpName %main "main"
+               OpName %M "M"
+               OpName %K "K"
+               OpName %ma "ma"
+               OpName %InputA "InputA"
+               OpMemberName %InputA 0 "v"
+               OpName %a "a"
+               OpName %N "N"
+               OpName %mb "mb"
+               OpName %InputB "InputB"
+               OpMemberName %InputB 0 "v"
+               OpName %b "b"
+               OpName %mc "mc"
+               OpName %InputC "InputC"
+               OpMemberName %InputC 0 "v"
+               OpName %c "c"
+               OpName %Result "Result"
+               OpMemberName %Result 0 "v"
+               OpName %d "d"
+               OpName %gl_LocalInvocationIndex "gl_LocalInvocationIndex"
+               OpName %scalar "scalar"
+               OpDecorate %7 SpecId 3
+               OpDecorate %M SpecId 0
+               OpDecorate %K SpecId 2
+               OpDecorate %_runtimearr_half ArrayStride 2
+               OpDecorate %InputA Block
+               OpMemberDecorate %InputA 0 NonWritable
+               OpMemberDecorate %InputA 0 Offset 0
+               OpDecorate %a NonWritable
+               OpDecorate %a Binding 0
+               OpDecorate %a DescriptorSet 0
+               OpDecorate %N SpecId 1
+               OpDecorate %_runtimearr_half_0 ArrayStride 2
+               OpDecorate %InputB Block
+               OpMemberDecorate %InputB 0 NonWritable
+               OpMemberDecorate %InputB 0 Offset 0
+               OpDecorate %b NonWritable
+               OpDecorate %b Binding 1
+               OpDecorate %b DescriptorSet 0
+               OpDecorate %_runtimearr_half_1 ArrayStride 2
+               OpDecorate %InputC Block
+               OpMemberDecorate %InputC 0 NonWritable
+               OpMemberDecorate %InputC 0 Offset 0
+               OpDecorate %c NonWritable
+               OpDecorate %c Binding 2
+               OpDecorate %c DescriptorSet 0
+               OpDecorate %_runtimearr_half_2 ArrayStride 2
+               OpDecorate %Result Block
+               OpMemberDecorate %Result 0 NonReadable
+               OpMemberDecorate %Result 0 Offset 0
+               OpDecorate %d NonReadable
+               OpDecorate %d Binding 3
+               OpDecorate %d DescriptorSet 0
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %80 SpecId 3
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+          %7 = OpSpecConstant %uint 1
+     %uint_1 = OpConstant %uint 1
+       %half = OpTypeFloat 16
+     %uint_3 = OpConstant %uint 3
+        %int = OpTypeInt 32 1
+          %M = OpSpecConstant %int 4
+          %K = OpSpecConstant %int 8
+     %uint_0 = OpConstant %uint 0
+         %15 = OpTypeCooperativeMatrixKHR %half %uint_3 %M %K %uint_0
+%_ptr_Function_15 = OpTypePointer Function %15
+%_runtimearr_half = OpTypeRuntimeArray %half
+     %InputA = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_InputA = OpTypePointer StorageBuffer %InputA
+          %a = OpVariable %_ptr_StorageBuffer_InputA StorageBuffer
+      %int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_half = OpTypePointer StorageBuffer %half
+         %25 = OpSpecConstantOp %uint IAdd %K %uint_0
+          %N = OpSpecConstant %int 8
+         %28 = OpTypeCooperativeMatrixKHR %half %uint_3 %K %N %uint_1
+%_ptr_Function_28 = OpTypePointer Function %28
+%_runtimearr_half_0 = OpTypeRuntimeArray %half
+     %InputB = OpTypeStruct %_runtimearr_half_0
+%_ptr_StorageBuffer_InputB = OpTypePointer StorageBuffer %InputB
+          %b = OpVariable %_ptr_StorageBuffer_InputB StorageBuffer
+         %36 = OpSpecConstantOp %uint IAdd %N %uint_0
+     %uint_2 = OpConstant %uint 2
+         %39 = OpTypeCooperativeMatrixKHR %half %uint_3 %M %N %uint_2
+%_ptr_Function_39 = OpTypePointer Function %39
+%_runtimearr_half_1 = OpTypeRuntimeArray %half
+     %InputC = OpTypeStruct %_runtimearr_half_1
+%_ptr_StorageBuffer_InputC = OpTypePointer StorageBuffer %InputC
+          %c = OpVariable %_ptr_StorageBuffer_InputC StorageBuffer
+         %47 = OpSpecConstantOp %uint IAdd %N %uint_0
+%_runtimearr_half_2 = OpTypeRuntimeArray %half
+     %Result = OpTypeStruct %_runtimearr_half_2
+%_ptr_StorageBuffer_Result = OpTypePointer StorageBuffer %Result
+          %d = OpVariable %_ptr_StorageBuffer_Result StorageBuffer
+         %58 = OpSpecConstantOp %uint IAdd %N %uint_0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+       %bool = OpTypeBool
+%_ptr_Function_half = OpTypePointer Function %half
+      %int_1 = OpConstant %int 1
+         %77 = OpSpecConstantOp %int IMul %M %N
+         %80 = OpSpecConstant %uint 1
+     %v3uint = OpTypeVector %uint 3
+         %82 = OpSpecConstantComposite %v3uint %80 %uint_1 %uint_1
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+         %ma = OpVariable %_ptr_Function_15 Function
+         %mb = OpVariable %_ptr_Function_28 Function
+         %mc = OpVariable %_ptr_Function_39 Function
+     %scalar = OpVariable %_ptr_Function_half Function
+         %24 = OpAccessChain %_ptr_StorageBuffer_half %a %int_0 %uint_0
+         %26 = OpCooperativeMatrixLoadKHR %15 %24 %int_0 %25 None
+               OpStore %ma %26
+         %35 = OpAccessChain %_ptr_StorageBuffer_half %b %int_0 %uint_0
+         %37 = OpCooperativeMatrixLoadKHR %28 %35 %int_0 %36 None
+               OpStore %mb %37
+         %46 = OpAccessChain %_ptr_StorageBuffer_half %c %int_0 %uint_0
+         %48 = OpCooperativeMatrixLoadKHR %39 %46 %int_0 %47 None
+               OpStore %mc %48
+         %49 = OpLoad %15 %ma
+         %50 = OpLoad %28 %mb
+         %51 = OpLoad %39 %mc
+         %52 = OpCooperativeMatrixMulAddKHR %39 %49 %50 %51
+         %57 = OpAccessChain %_ptr_StorageBuffer_half %d %int_0 %uint_0
+               OpCooperativeMatrixStoreKHR %57 %52 %int_0 %58 None
+         %61 = OpLoad %uint %gl_LocalInvocationIndex
+         %63 = OpIEqual %bool %61 %uint_0
+               OpSelectionMerge %65 None
+               OpBranchConditional %63 %64 %65
+         %64 = OpLabel
+         %68 = OpAccessChain %_ptr_StorageBuffer_half %a %int_0 %int_0
+         %69 = OpLoad %half %68
+         %70 = OpAccessChain %_ptr_StorageBuffer_half %b %int_0 %int_0
+         %71 = OpLoad %half %70
+         %72 = OpFMul %half %69 %71
+         %74 = OpAccessChain %_ptr_StorageBuffer_half %a %int_0 %int_1
+         %75 = OpLoad %half %74
+         %76 = OpFAdd %half %72 %75
+               OpStore %scalar %76
+         %78 = OpLoad %half %scalar
+         %79 = OpAccessChain %_ptr_StorageBuffer_half %d %int_0 %77
+               OpStore %79 %78
+               OpBranch %65
+         %65 = OpLabel
+               OpReturn
+               OpFunctionEnd

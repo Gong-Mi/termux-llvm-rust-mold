@@ -7,15 +7,17 @@ NDK_REF="${NDK_REF:-/data/data/com.termux/files/home/android-sdk/ndk/30.0.157296
 SP_BUILD="${SP_BUILD:?Set SP_BUILD to the patched host bundle; see packaging/simpleperf-termux/README.md}"
 OUT_DIR="${OUT_DIR:-$HOME/toolchain-deb-out}"
 PKG_NAME="llvm-rust-system-ndk"
-PKG_VER="30.0.15729638-beta2+llvm24.0.0-3"
+PKG_VER="30.0.15729638-beta2+llvm24.0.0-4"
 ARCH="aarch64"
 PREFIX="/data/data/com.termux/files/usr"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 DEB_PATH="$OUT_DIR/${PKG_NAME}_${PKG_VER}_${ARCH}.deb"
+ATTEMPT_ID=$(date +%Y%m%d-%H%M%S)
+WEAKEN_REPORT="$OUT_DIR/${PKG_NAME}_${PKG_VER}_${ARCH}.libc-personality.${ATTEMPT_ID}.json"
 
 mkdir -p "$OUT_DIR"
-if [ -e "$DEB_PATH" ] || [ -L "$DEB_PATH" ] || [ -e "$DEB_PATH.sha256" ] || [ -L "$DEB_PATH.sha256" ]; then
-  printf 'Refusing to overwrite existing NDK extension artifact or checksum: %s\n' "$DEB_PATH" >&2
+if [ -e "$DEB_PATH" ] || [ -L "$DEB_PATH" ] || [ -e "$DEB_PATH.sha256" ] || [ -L "$DEB_PATH.sha256" ] || [ -e "$WEAKEN_REPORT" ] || [ -L "$WEAKEN_REPORT" ]; then
+  printf 'Refusing to overwrite existing NDK extension artifact, checksum, or report: %s\n' "$DEB_PATH" >&2
   exit 1
 fi
 
@@ -90,6 +92,19 @@ for entry in "$SRC_LLVM/sysroot/usr/include/"*; do
 done
 ln -s "$PREFIX/include/c++/v1" "$DST_LLVM/sysroot/usr/include/c++/v1"
 cp -a "$SRC_LLVM/sysroot/usr/lib/." "$DST_LLVM/sysroot/usr/lib/"
+
+echo "=== 2b. Test and weaken rust_eh_personality in all five NDK target ABI libc.a files ==="
+"$PREFIX/bin/python3" -B "$SCRIPT_DIR/test_ndk_libc_personality.py" \
+  > "$WORK/ndk-libc-personality-tests.log" 2>&1
+cat "$WORK/ndk-libc-personality-tests.log"
+"$PREFIX/bin/python3" -B "$SCRIPT_DIR/ndk_libc_personality.py" \
+  --mode weaken \
+  --sysroot-lib "$DST_LLVM/sysroot/usr/lib" \
+  --prefix-lib "$PREFIX/lib" \
+  --nm "$PREFIX/bin/llvm-nm" \
+  --objcopy "$PREFIX/bin/llvm-objcopy" \
+  --work-dir "$WORK/weakener" \
+  --report "$WEAKEN_REPORT"
 
 echo "=== 3. Add simpleperf (NDK Android arm64 + remaining Android ABIs + Termux host) ==="
 mkdir -p "$DEST/simpleperf/bin/android/arm64" "$DEST/simpleperf/bin/linux/arm64"

@@ -1,0 +1,33 @@
+Unified Termux LLVM 24 / Rust 1.102 / mold 3 + Android NDK
+
+Native llama.cpp setup after an authorized package installation:
+    llvm-vulkan-matrix-check
+    llvm-llama-vulkan-configure /path/to/llama.cpp /path/to/llama-vulkan-build
+    cmake --build /path/to/llama-vulkan-build --target llama-cli llama-bench -j1
+
+The helper uses the Android system Vulkan loader, Termux GLSL/SPIR-V tools,
+and the packaged Clang. The configure is intentionally native, local and
+without CURL/model downloads. The .deb depends on, rather than copying,
+Termux cmake, ninja, shaderc (glslc), Vulkan headers, Vulkan loader and
+SPIR-V tools. Vulkan and NDK consumers can coexist without a second NDK .deb.
+
+The matrix check requires one visible Vulkan 1.3 GPU, the KHR cooperative
+matrix and Vulkan memory-model features, maintenance4, narrow storage/ALU,
+and a coherent host-visible memory type. It tests advertised non-saturating
+subgroup shapes up to 64 in each dimension using plain row-major SSBOs and
+CPU numerical comparison. Exit 0 = all four type pairs exercised and good;
+1 = numerical mismatch; 77 = an unexercised capability; 2 = setup/API error.
+It leaves bufferDeviceAddress disabled. It does not change GPU drivers.
+
+Device capabilities are not llama.cpp kernel selection. The inspected local
+llama.cpp bb254a69d5956d8679c04b962f61bdc7c8ca7181 build deliberately disables
+cooperative matrix on ARM Mali and Qualcomm Adreno, and packed INT8 dot on
+Adreno; no driver allowlist is changed here. The fixed Flash Attention tile
+16x16x16 for FP16 is not declared by the tested r54p1 device. glslc accepting
+an extension is not evidence that a driver can execute that shader. MLIR's
+existing Vulkan runner is not used by llama.cpp or changed by this package.
+
+Cross limits: Android SDK/API 36 C and four Rust std ABIs, not a RISC-V Rust
+std addition. The NDK non-ARM64 profile archives retain the inherited raw
+v10 format; this package does not certify cross-ABI PGO with the main v11
+LLVM reader. The native libomp is CPU OpenMP, not GPU offload.

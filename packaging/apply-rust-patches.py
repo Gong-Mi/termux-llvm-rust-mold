@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """apply-rust-patches.py — 把 Termux 的 rust 补丁序列打到本地 rust 源码树。
 
+兼容旧 Rust 补丁入口；联合主包装配现由 packaging/unified/assemble-unified.py 取代。
+仅保留历史源码修补流程。
 要点：
   * 补丁里有 Termux 构建期占位符，必须先替换再打（0001 的 @TERMUX_PKG_API_LEVEL@、
     0004 的 @TERMUX_PREFIX@）。写成字面量会污染源码。
@@ -15,7 +17,7 @@
 """
 import os, subprocess, sys, tempfile
 
-SRC = os.environ.get("RUST_SRC", os.path.expanduser("~/rust-latest-llvm231"))
+SRC = os.environ.get("RUST_SRC", "/data/data/com.termux/files/home/rust-main-out.C3uK9jgX/source")
 PDIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rust-patches")
 
 SUBST = {

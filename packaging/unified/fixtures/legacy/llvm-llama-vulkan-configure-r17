@@ -1,0 +1,25 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# A native Termux llama.cpp Vulkan configure, not an NDK cross build.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+    printf 'Usage: %s LLAMA_SOURCE_DIR BUILD_DIR\n' "${0##*/}" >&2
+    exit 2
+fi
+B=$(CDPATH= cd -- "${BASH_SOURCE[0]%/*}" && pwd -P)
+P=/data/data/com.termux/files/usr
+src=$(realpath -e -- "$1")
+build=$(realpath -m -- "$2")
+[[ -f "$src/ggml/src/ggml-vulkan/CMakeLists.txt" && -f "$src/CMakeLists.txt" ]] || { printf 'Not a llama.cpp source tree: %s\n' "$src" >&2; exit 2; }
+[[ "$build" != "$src" && "$build" != / && "$build" != "$P" && "$build" != "$P/"* ]] || { printf 'Use a separate build directory outside the installed prefix\n' >&2; exit 2; }
+for f in "$B/clang" "$B/clang++" "$P/bin/cmake" "$P/bin/ninja" "$P/bin/glslc" "$P/bin/spirv-val"; do
+    [[ -x "$f" ]] || { printf 'Missing declared tool: %s\n' "$f" >&2; exit 3; }
+done
+[[ -r "$P/include/vulkan/vulkan.h" && $(realpath -e -- "$P/lib/libvulkan.so") == /system/lib64/libvulkan.so ]] || { printf 'Missing Android Vulkan development files or wrong loader provider\n' >&2; exit 3; }
+unset LD_PRELOAD LD_LIBRARY_PATH LD_RUN_PATH CC CXX
+export PATH="$B:$P/bin:/system/bin" CC="$B/clang" CXX="$B/clang++"
+exec "$P/bin/cmake" -S "$src" -B "$build" -G Ninja \
+    -DCMAKE_MAKE_PROGRAM="$P/bin/ninja" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+    -DVulkan_INCLUDE_DIR="$P/include" -DVulkan_LIBRARY="$P/lib/libvulkan.so" \
+    -DVulkan_GLSLC_EXECUTABLE="$P/bin/glslc" \
+    -DGGML_VULKAN=ON -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF
