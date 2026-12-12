@@ -1,0 +1,85 @@
+name: Merge split release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag containing .part-* assets"
+        required: true
+        default: "v24.0.0git-rust1.102.0-mold3.0.0-24"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: merge-split-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: "Download split parts and checksums"
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          gh release download "$TAG" -R "$REPO" \
+            --pattern '*.part-*' \
+            --pattern 'SHA256SUMS' \
+            --pattern '*.deb.sha256' \
+            --clobber
+          ls -lh
+
+      - name: "Verify, merge and inspect package"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          sha256sum -c SHA256SUMS
+          SIDECARS=( *.deb.sha256 )
+          [ "${#SIDECARS[@]}" -eq 1 ] || { echo "Expected exactly one .deb.sha256, got ${#SIDECARS[@]}" >&2; exit 1; }
+          BASE=${SIDECARS[0]%.sha256}
+          PARTS=( "${BASE}.part-"* )
+          [ -e "${PARTS[0]}" ] || { echo "No parts found for $BASE" >&2; exit 1; }
+          rm -f "$BASE"
+          cat "${PARTS[@]}" > "$BASE"
+          EXPECTED_SHA=$(awk -v f="$BASE" '$2 == f || $2 == "*" f {print $1; exit}' "${BASE}.sha256")
+          [ "${#EXPECTED_SHA}" -eq 64 ] || { echo "Invalid .sha256 sidecar" >&2; exit 1; }
+          printf '%s  %s\n' "$EXPECTED_SHA" "$BASE" | sha256sum -c -
+          echo "MERGED_BASE=$BASE" >> "$GITHUB_ENV"
+          echo "MERGED_SHA=$EXPECTED_SHA" >> "$GITHUB_ENV"
+          echo "MERGED_SIZE=$(stat -L -c %s "$BASE")" >> "$GITHUB_ENV"
+          dpkg-deb -f "$BASE" Package Version Architecture
+          [ "$(dpkg-deb -f "$BASE" Package)" = "llvm-rust-system" ]
+          [ "$(dpkg-deb -f "$BASE" Architecture)" = "aarch64" ]
+
+      - name: "Upload merged package and verify remote digest"
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          REL_JSON=$(gh api "repos/$REPO/releases/tags/$TAG")
+          [ "$(printf '%s' "$REL_JSON" | jq -r '.draft')" = "false" ] || { echo "Refusing to modify a draft release" >&2; exit 1; }
+          RELEASE_ID=$(printf '%s' "$REL_JSON" | jq -r '.id')
+          gh release upload "$TAG" "$BASE" -R "$REPO" --clobber
+          for attempt in $(seq 1 30); do
+            ASSET_JSON=$(gh api "repos/$REPO/releases/$RELEASE_ID/assets?per_page=100" | jq -c ".[] | select(.name == \"$BASE\")")
+            STATE=$(printf '%s' "$ASSET_JSON" | jq -r '.state // ""')
+            SIZE=$(printf '%s' "$ASSET_JSON" | jq -r '.size // 0')
+            DIGEST=$(printf '%s' "$ASSET_JSON" | jq -r '.digest // ""')
+            if [ "$STATE" = "uploaded" ] && [ "$SIZE" = "$MERGED_SIZE" ] && [ "$DIGEST" = "sha256:$MERGED_SHA" ]; then
+              echo "VERIFIED $BASE size=$SIZE digest=$DIGEST"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Remote asset verification failed: $ASSET_JSON" >&2
+          exit 1
