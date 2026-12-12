@@ -226,3 +226,20 @@ tools/test-publish-chain.sh                                                     
 新，会抢走 GitHub 的 `releases/latest` 指针，`releases/latest/download/...` 链接就指错了。
 （`install.sh` 按 asset 名 `llvm-rust-system_*_aarch64.deb` 过滤，并核对下载到的包
 `Package` 字段，所以即使指针漂了也不会装错包。）
+
+---
+
+## 配套原生 kmod（depmod / modinfo）
+
+Termux 仓库目前没有 `kmod` 包，而 AOSP Kleaf 的 `dist` / 模块索引步骤需要 `depmod` 和 `modinfo`。
+`build-deb-kmod.sh` 从 kernel.org 拉取 kmod 34.2 源码，应用
+`packaging/patches/kmod-34.2-bionic.patch`（用 Bionic 的 `getprogname()` / `getcwd(NULL, 0)`
+替代 glibc 扩展），用 Termux 原生 Clang/LLD 编成 Bionic `.deb`（不依赖 glibc loader），
+不安装到 `$PREFIX`：
+
+```bash
+./build-deb-kmod.sh                 # 输出到 ~/toolchain-deb-out/kmod-34.2/
+apt install -y ~/toolchain-deb-out/kmod-34.2/kmod_34.2-1_aarch64.deb
+```
+
+预编译包挂在 `kmod-34.2-1` Pre-release（标记为 Pre-release 以免抢占 `releases/latest`）。
