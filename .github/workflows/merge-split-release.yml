@@ -66,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           cd work
+          BASE="$MERGED_BASE"
           REL_JSON=$(gh api "repos/$REPO/releases/tags/$TAG")
           [ "$(printf '%s' "$REL_JSON" | jq -r '.draft')" = "false" ] || { echo "Refusing to modify a draft release" >&2; exit 1; }
           RELEASE_ID=$(printf '%s' "$REL_JSON" | jq -r '.id')
